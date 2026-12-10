@@ -1,0 +1,101 @@
+name: Cypress vs Playwright
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  cypress:
+    name: Cypress suite (before)
+    runs-on: ubuntu-latest
+    outputs:
+      seconds: ${{ steps.run.outputs.seconds }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx cypress install && npx cypress verify
+      - id: run
+        name: Run Cypress
+        run: |
+          start=$(date +%s)
+          npx cypress run --browser electron
+          echo "seconds=$(( $(date +%s) - start ))" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: cypress-screenshots, path: cypress/screenshots, retention-days: 7 }
+
+  playwright:
+    name: Playwright suite (after)
+    runs-on: ubuntu-latest
+    outputs:
+      seconds: ${{ steps.run.outputs.seconds }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npx playwright install --with-deps chromium
+      - id: run
+        name: Run Playwright
+        run: |
+          start=$(date +%s)
+          npx playwright test
+          echo "seconds=$(( $(date +%s) - start ))" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: playwright-report, path: playwright-report, retention-days: 7 }
+
+  compare:
+    name: Compare and publish
+    needs: [cypress, playwright]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Write comparison to job summary
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<MD
+          ## Same 9 tests, two frameworks
+          | Framework | Result | Suite time (s) |
+          |---|---|---|
+          | Cypress | ${{ needs.cypress.result }} | ${{ needs.cypress.outputs.seconds }} |
+          | Playwright | ${{ needs.playwright.result }} | ${{ needs.playwright.outputs.seconds }} |
+          MD
+      - uses: actions/download-artifact@v4
+        if: github.ref == 'refs/heads/main'
+        with: { name: playwright-report, path: site/playwright }
+      - name: Landing page
+        if: github.ref == 'refs/heads/main'
+        run: |
+          cat > site/index.html <<HTML
+          <!doctype html><html><head><meta charset="utf-8"><title>Cypress to Playwright migration</title>
+          <style>body{font-family:system-ui;max-width:720px;margin:3rem auto;padding:0 1rem;line-height:1.5}
+          table{border-collapse:collapse}td,th{border:1px solid #ddd;padding:.4rem .8rem}</style></head><body>
+          <h1>Cypress to Playwright migration</h1>
+          <p>Latest CI run, same 9 tests against the same app:</p>
+          <table><tr><th>Framework</th><th>Result</th><th>Suite time (s)</th></tr>
+          <tr><td>Cypress</td><td>${{ needs.cypress.result }}</td><td>${{ needs.cypress.outputs.seconds }}</td></tr>
+          <tr><td>Playwright</td><td>${{ needs.playwright.result }}</td><td>${{ needs.playwright.outputs.seconds }}</td></tr></table>
+          <p><a href="playwright/">Open the Playwright HTML report</a> ·
+          <a href="https://github.com/rajat96689/cypress-to-playwright-migration/blob/main/MIGRATION.md">Read the migration guide</a> ·
+          <a href="https://github.com/rajat96689/cypress-to-playwright-migration">Source</a></p>
+          </body></html>
+          HTML
+      - uses: actions/upload-pages-artifact@v3
+        if: github.ref == 'refs/heads/main'
+        with: { path: site }
+      - id: deployment
+        if: github.ref == 'refs/heads/main'
+        uses: actions/deploy-pages@v4
