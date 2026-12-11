@@ -6,7 +6,7 @@ This is the process I follow when moving a team's suite from Cypress to Playwrig
 
 | Cypress | Playwright | Notes |
 |---|---|---|
-| `cy.visit('/path')` | `await page.goto('/path')` | `baseURL` set in config in both |
+| `cy.visit('/path')` | `await page.goto('/path')` | `baseURL` set in config in both. Cypress fails on a non-2xx status by default; Playwright does not. SPA deep links that return 404 need `failOnStatusCode: false` in Cypress |
 | `cy.get('[data-test="x"]')` | `page.getByTestId('x')` | Set `testIdAttribute: 'data-test'` once in config |
 | `cy.contains(sel, 'text')` | `locator.filter({ hasText: 'text' })` | Or `page.getByText()` / `getByRole()` |
 | `.type('abc')` | `.fill('abc')` | Use `pressSequentially()` only when key events matter |

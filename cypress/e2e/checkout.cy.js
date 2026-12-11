@@ -1,7 +1,9 @@
 describe('Checkout', () => {
   beforeEach(() => {
     cy.login();
-    cy.visit('/inventory.html');
+    // SauceDemo is a single-page app: deep links return HTTP 404 with a working page.
+    // Cypress fails on non-2xx by default; Playwright's goto() does not.
+    cy.visit('/inventory.html', { failOnStatusCode: false });
   });
 
   it('completes an order', () => {
